@@ -10,6 +10,7 @@ const { defaultFilter, minNearbyNm, visiblePairs } = await vite.ssrLoadModule('/
 const { airlineFor, suggestedColor } = await vite.ssrLoadModule('/src/airlines.ts')
 const { formatMeasurement } = await vite.ssrLoadModule('/src/scenario.ts')
 const { explanationLabel } = await vite.ssrLoadModule('/src/PairResults.tsx')
+const { defaultWorkspace, decodeWorkspace, maxBackupBytes } = await vite.ssrLoadModule('/src/workspace.ts')
 test('AI attribution requires an explicit provider source', () => {
   assert.equal(explanationLabel('gemini'), 'Live AI (Gemini)')
   assert.equal(explanationLabel('mock'), 'Response')
@@ -70,4 +71,27 @@ test('nearby uses unrounded engine distances, includes exactly 100 NM and all po
   assert.deepEqual(visiblePairs(pairs,defaultFilter),pairs.slice(0,4))
   assert.deepEqual(visiblePairs(pairs,{...defaultFilter,radius:minNearbyNm,status:'WARNING'}),[pairs[0]])
   assert.deepEqual(visiblePairs(pairs,{...defaultFilter,scope:'all'}),pairs)
+})
+
+const decode = w => decodeWorkspace(JSON.stringify(w))
+test('workspace round trip validates aircraft across both rosters at 30 user and 50 total', () => {
+  const w = defaultWorkspace(true)
+  const fleet = (n, prefix) => Array.from({length: n}, (_, i) => ({...w.scenario[0], callSign: prefix + i}))
+  w.scenario = fleet(20, 'S')
+  w.user = fleet(30, 'U')
+  assert.deepEqual(decode(w), w)
+  assert.throws(() => decode({...w, user: fleet(31, 'U')}), /limits/)
+  assert.throws(() => decode({...w, scenario: fleet(21, 'S')}), /limits/)
+  for (const invalid of [{callSign:'s0'}, {callSign:'1234'}, {latitudeDegrees:91}, {longitudeDegrees:'10'},
+    {altitudeFeet:60001}, {color:'red'}, {extra:true}])
+    assert.throws(() => decode({...w, user:[{...w.user[0], ...invalid}]}))
+})
+test('workspace rejects unknown schemas, nested unexpected fields and invalid settings', () => {
+  const w = defaultWorkspace(false)
+  for (const invalid of [{version:3}, {name:'Unknown'}, {results:[]}, {conversation:[]}, {apiKey:'example'},
+    {filter:{...w.filter, radius:19}}, {thresholds:{horizontalNm:21}}, {catalog:{...w.catalog, type:'bad'}},
+    {map:{...w.map, position:{lat:91,lng:0,zoom:1}}}, {selected:'<bad>'}, {showRoster:0}])
+    assert.throws(() => decode({...w,...invalid}))
+  for (const raw of ['{', 'null', ' '.repeat(maxBackupBytes + 1),
+    JSON.stringify(w).replace('"height":', '"__proto__":{},"height":')]) assert.throws(() => decodeWorkspace(raw))
 })

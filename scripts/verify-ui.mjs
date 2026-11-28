@@ -1,7 +1,7 @@
 // Run from the repository root with Node 22+ and a running Compose stack.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -9,7 +9,22 @@ import { setTimeout as delay } from 'node:timers/promises'
 const url = process.env.AIRSEPARATOR_URL || 'http://127.0.0.1:8088/'
 const output = resolve(process.env.AIRSEPARATOR_SCREENSHOTS || 'design/screenshots/sprint-3.2')
 mkdirSync(output, { recursive: true })
-const profile = mkdtempSync(resolve(tmpdir(), 'airseparator-ui-'))
+const [mode, phase, testDirectory] = process.argv.slice(2)
+if (mode === '--workspace' && !testDirectory) {
+  const dir = mkdtempSync(resolve(tmpdir(), 'airseparator-workspace-'))
+  const verify = step => execFileSync(process.execPath, [process.argv[1], '--workspace', step, dir], {stdio:'inherit'})
+  verify('seed')
+  verify('reopen')
+  if (phase === '--restart-docker') {
+    execFileSync('docker', ['compose','restart'], {stdio:'inherit'})
+    execFileSync('docker', ['compose','up','--no-recreate','--wait'], {stdio:'inherit'})
+    verify('reopen')
+  }
+  verify('import')
+  process.exit(0)
+}
+const profile = mode === '--workspace' ? resolve(testDirectory, phase === 'import' ? 'fresh' : 'original')
+  : mkdtempSync(resolve(tmpdir(), 'airseparator-ui-'))
 const chrome = spawn(
   process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   [
@@ -133,12 +148,144 @@ async function capture(name, theme) {
     clip: {...cssContentSize, x:0, y:0, scale:1} })
   writeFileSync(resolve(output, name + '-' + theme + '.png'), Buffer.from(shot.data, 'base64'))
 }
+async function verifyWorkspace() {
+  const key = 'airseparator-workspace-v2'
+  const backup = resolve(testDirectory, 'transfer.json')
+  const reset = '.workspace-controls > button:last-of-type'
+  const modal = '.workspace-dialog[open]'
+  const snapshot = () => run(k => localStorage.getItem(k), key)
+  async function importBackup(path) {
+    const {root} = await send('DOM.getDocument')
+    const {nodeId} = await send('DOM.querySelector', {nodeId:root.nodeId, selector:'.workspace-controls input'})
+    await send('DOM.setFileInputFiles', {nodeId, files:[path]})
+  }
+  async function restored() {
+    await pairCount(3)
+    await textIn('.roster', 'TEST01')
+    await textIn('.roster', '8,765')
+    assert.equal(await run(() => document.querySelector('.threshold-fields input').value), '7')
+    assert.equal(await run(() => document.querySelector('.hover-option input').checked), false)
+    assert.equal(await run(() => document.querySelector('input[type=range]').value), '550')
+    assert.equal(await run(() => document.querySelector('.sim-side select').value), 'Conflict')
+    assert.equal(await run(() => document.querySelector('.scope-switch button:last-child').getAttribute('aria-pressed')), 'true')
+    await textIn('.analysis', 'AAL101 – TEST01')
+    await textIn('.workspace-controls small', 'Saved locally')
+  }
+  if (phase === 'seed') {
+    await pairCount(6)
+    await page('aircraft')
+    await click('.toolbar button:nth-child(2)')
+    await importFile(csv + samples.split('\r\n')[0])
+    await textIn('.notice','Imported 1')
+    await page('simulation')
+    await value('.sim-side select','Conflict')
+    await page('aircraft')
+    await click('.tabs button:nth-child(2)')
+    await act('Edit AAL101')
+    await value(form('Edit') + ' .form-grid label:nth-child(4) input','8765')
+    await click(form('Edit') + ' .primary')
+    await page('simulation')
+    await value('.threshold-fields input','7')
+    await click('.scope-switch button:last-child')
+    await click('.hover-option input')
+    await value('input[type=range]', '550')
+    await pairCount(3)
+    await click('.pair-table tbody tr:nth-child(2) .pair-choice')
+    await send('Page.reload')
+    await restored()
+    await send('Browser.setDownloadBehavior', {behavior:'allow', downloadPath:testDirectory})
+    await click('.workspace-controls button:first-of-type')
+    const downloaded = resolve(testDirectory, 'airseparator-workspace-v2.json')
+    for (let i = 0; i < 100 && !existsSync(downloaded); i++) await delay(50)
+    copyFileSync(downloaded, backup)
+    assert.deepEqual(JSON.parse(readFileSync(backup,'utf8')), JSON.parse(await snapshot()))
+  } else if (phase === 'reopen') {
+    await restored()
+  } else {
+    await pairCount(6)
+    await importBackup(backup)
+    await textIn(modal + ' .workspace-preview', 'Conflict')
+    assert.equal(await run(() => document.activeElement.textContent), 'Cancel')
+    await click(modal + ' button:first-child')
+    await pairCount(6)
+    await importBackup(backup)
+    await textIn(modal, 'Import this workspace?')
+    await click(modal + ' button:last-child')
+    await restored()
+    const previous = await snapshot()
+    await click('.theme-switch')
+    await click(reset)
+    await textIn(modal, 'Reset your workspace?')
+    await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27})
+    await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27})
+    await wait(() => !document.querySelector('dialog[open]') && document.activeElement.textContent === 'Reset Workspace')
+    assert.equal(await snapshot(), previous)
+    const invalids = [
+      ['{', 'Import failed'],
+      [previous.replace('"version":2','"version":3'), 'Unsupported workspace version'],
+      [previous.replace('"latitudeDegrees":45', '"latitudeDegrees":91'), 'Latitude'],
+      [' '.repeat(65537), 'exceeds 64 KiB'],
+    ]
+    for (const [i, [invalid, reason]] of invalids.entries()) {
+      const path = resolve(testDirectory, 'invalid-' + i + '.json')
+      writeFileSync(path, invalid)
+      await importBackup(path)
+      await textIn('.workspace-controls [role=alert]', reason)
+      assert.equal(await snapshot(), previous)
+    }
+    await run(() => {
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function(k,v) {
+        if (k === 'airseparator-workspace-v2') throw new DOMException('Full', 'QuotaExceededError')
+        write.call(this,k,v)
+      }
+    })
+    await value('.threshold-fields input','9')
+    await textIn('.workspace-controls small','Could not save')
+    assert.equal(await snapshot(), previous)
+    await send('Page.reload')
+    await restored()
+    await run(k => localStorage.setItem(k,'broken'),key)
+    await send('Page.reload')
+    await textIn('.banner','Could not read')
+    await pairCount(6)
+    assert.equal(await snapshot(),'broken')
+    await click(reset)
+    await textIn(modal, 'Reset your workspace?')
+    await click(modal + ' button:last-child')
+    assert.equal(await snapshot(),null)
+    await pairCount(6)
+    await run(raw => {
+      const {name, scenario, user, catalog} = JSON.parse(raw)
+      sessionStorage.setItem('airseparator-workspace-v1', JSON.stringify({name, scenario, user, catalog}))
+    }, previous)
+    await send('Page.reload')
+    await pairCount(3)
+    assert.equal(JSON.parse(await snapshot()).user[0].callSign, 'TEST01')
+    await send('Page.enable')
+    await send('Page.addScriptToEvaluateOnNewDocument', {source:
+      "Object.defineProperty(window, 'localStorage', {get() {throw new DOMException('Blocked', 'SecurityError')}})"})
+    await send('Page.reload')
+    await textIn('.workspace-controls small', 'Could not save')
+    await pairCount(6)
+  }
+  assert.deepEqual(errors, [])
+  console.log('Passed workspace browser checks: ' + phase)
+}
+
 try {
   const tab = (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'page')
   sessionId = (await send('Target.attachToTarget', { targetId: tab.targetId, flatten: true })).sessionId
   await send('Runtime.enable')
   await viewport(1366, 800)
   await send('Page.navigate', { url })
+  if (mode === '--workspace') await verifyWorkspace()
+  else await regression()
+} finally {
+  await send('Browser.close').catch(() => chrome.kill())
+}
+
+async function regression() {
   await pairCount(6)
   for (const theme of ['light', 'dark']) {
     if ((await run(() => document.documentElement.dataset.theme)) !== theme) await click('.theme-switch')
@@ -237,7 +384,7 @@ try {
   await page('results')
   await pairCount(528)
   await page('simulation')
-  await run(() => sessionStorage.removeItem('airseparator-workspace-v1'))
+  await run(() => localStorage.removeItem('airseparator-workspace-v2'))
   await send('Page.reload')
   await pairCount(6)
   await page('scenarios')
@@ -288,7 +435,7 @@ try {
 
   // Exercise the Sprint 3.2 workflows against the actual browser and API.
   await page('simulation')
-  await run(() => sessionStorage.removeItem('airseparator-workspace-v1'))
+  await run(() => localStorage.removeItem('airseparator-workspace-v2'))
   await send('Page.reload')
   await pairCount(6)
   for (const [index, expected, rosterOpen] of [[1,6,false],[2,1,false],[3,5,false],[0,6,true]]) {
@@ -464,7 +611,4 @@ try {
   console.log(
     'Passed: pair selection, strict thresholds, CRUD, atomic CSV validation, 30-user-aircraft limit, filters, loading, results views, About topics, mobile navigation.',
   )
-} finally {
-  await send('Browser.close').catch(() => {})
-  chrome.kill()
 }

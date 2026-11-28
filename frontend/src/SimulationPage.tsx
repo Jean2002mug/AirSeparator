@@ -13,7 +13,11 @@ import {
   type Thresholds,
 } from './scenario'
 
+import type { MapSettings } from './workspace'
+
 interface Props {
+  mapSettings: MapSettings
+  changeMap: (update: Partial<MapSettings>) => void
   aircraft: MarkerAircraft[]
   scenario: Scenario
   scenarioAircraft: MarkerAircraft[]
@@ -33,7 +37,7 @@ interface Props {
 export function SimulationPage({
   aircraft,
   scenario,
-  scenarioAircraft, view, showRoster, onCard,
+  mapSettings, changeMap, scenarioAircraft, view, showRoster, onCard,
   load,
   results,
   pair,
@@ -122,7 +126,7 @@ export function SimulationPage({
       </aside>
       <div className="sim-body">
         <Metrics count={aircraft.length} results={results} active={showRoster ? 'Aircraft' : cardFor(view.filter.status)} onChoose={activate} />
-        <AirspaceMap aircraft={aircraft} scenarioAircraft={scenarioAircraft} scenarioName={scenario.name} results={results} selected={pair} />
+        <AirspaceMap key={scenario.name} settings={mapSettings} change={changeMap} aircraft={aircraft} scenarioAircraft={scenarioAircraft} scenarioName={scenario.name} results={results} selected={pair} />
         <details className="panel fold pair-fold" open={pairsOpen}>
           <summary onClick={e => { e.preventDefault(); setPairsOpen(!pairsOpen) }}>Pair Results ({results ? view.pairs.length : '—'} displayed)</summary>
           <PairControls view={{...view, change: update => { view.change(update); setRosterOpen(false) }}} total={results?.pairs.length} />

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Moon, Sun } from 'lucide-react'
 import logo from './assets/airseparator.svg'
 import { AircraftPage } from './AircraftPage'
@@ -11,15 +11,16 @@ import {
   maxTotalAircraft,
   inRange,
   pairId,
-  type MarkerAircraft,
+  samples,
   type Scenario,
   type Config,
   type Results,
   type Thresholds,
 } from './scenario'
 import { useApi } from './useApi'
-import { defaultFilter, visiblePairs, type PairFilter, type Card } from './pairView'
-import { readSession, sessionKey } from './session'
+import { visiblePairs, type PairFilter, type Card } from './pairView'
+import { defaultWorkspace, legacyKey, readWorkspace, workspaceKey, type Workspace } from './workspace'
+import { WorkspaceControls } from './WorkspaceControls'
 
 const pages = ['Simulation', 'Aircraft', 'Scenarios', 'Results', 'About'] as const
 type Page = (typeof pages)[number]
@@ -38,28 +39,67 @@ function initialTheme() {
 export default function App() {
   const [page, setPage] = useState(currentPage),
     [theme, setTheme] = useState(initialTheme)
-  const [saved] = useState(readSession)
-  const [sample, setSample] = useState(saved.sample)
-  const [scenario, setScenario] = useState(saved.scenario),
-    [user, setUser] = useState<MarkerAircraft[]>(saved.user)
-  const [catalog, setCatalog] = useState(saved.catalog)
-  const updateCatalog = (update: Partial<CatalogSelection>) => setCatalog(c => ({...c, ...update}))
-  useEffect(() => {
-    try { sessionStorage.setItem(sessionKey, JSON.stringify({name:sample.name, scenario, user, catalog})) }
-    catch { /* Navigation still retains the in-memory workspace if storage is disabled. */ }
-  }, [sample, scenario, user, catalog])
-  const [filter, setFilter] = useState(defaultFilter)
-  const [showRoster, setShowRoster] = useState(true)
+  const [startup] = useState(readWorkspace)
+  const [workspace, setWorkspace] = useState(startup.workspace)
+  const [blocked, setBlocked] = useState(Boolean(startup.error))
+  const [revision, setRevision] = useState(0)
+  const lastSaved = useRef<Workspace | null>(startup.migrate ? null : startup.workspace)
+  const previousRecord = useRef<string | null | undefined>(startup.raw)
+  const [saveFailed, setSaveFailed] = useState(Boolean(startup.error))
+  const [saved, setSaved] = useState(lastSaved.current)
+  const { scenario, user, catalog, filter, showRoster, selected } = workspace
+  const sample = samples.find(s => s.name === workspace.name)!
+  const update = (changes: Partial<Workspace>) => setWorkspace(w => ({...w, ...changes}))
+  const updateCatalog = (changes: Partial<CatalogSelection>) => update({ catalog: {...catalog, ...changes} })
   const aircraft = useMemo(() => [...scenario, ...user], [scenario, user])
   const [inputs, setInputs] = useState<Partial<Record<keyof Thresholds, string>>>({})
-  const [selected, setSelected] = useState(''),
-    [error, setError] = useState(''),
-    [attempt, setAttempt] = useState(0)
+  const [error, setError] = useState(startup.error), [attempt, setAttempt] = useState(0)
+  useLayoutEffect(() => {
+    if (blocked || workspace === lastSaved.current) return
+    try {
+      // An explicit import may replace the record. An edit in a stale tab should preserve it.
+      if (previousRecord.current !== undefined && localStorage.getItem(workspaceKey) !== previousRecord.current) {
+        setBlocked(true)
+        setError('Another tab changed this workspace. Export your edits or reload to open the latest saved copy.')
+        return
+      }
+      const raw = JSON.stringify(workspace)
+      localStorage.setItem(workspaceKey, raw)
+      previousRecord.current = raw
+      lastSaved.current = workspace
+      setSaved(workspace)
+      setSaveFailed(false)
+    } catch { setSaveFailed(true) }
+  }, [workspace, blocked])
+  function replaceWorkspace(next: Workspace, reset: boolean) {
+    if (reset) {
+      try {
+        sessionStorage.removeItem(legacyKey)
+        localStorage.removeItem(workspaceKey)
+      } catch {
+        setError('Could not remove the local workspace.')
+        return
+      }
+      lastSaved.current = next
+      previousRecord.current = null
+      setSaved(next)
+    } else {
+      lastSaved.current = null
+      previousRecord.current = undefined
+    }
+    setBlocked(false)
+    setSaveFailed(false)
+    setError('')
+    setInputs({})
+    setRevision(n => n + 1)
+    setAttempt(n => n + 1)
+    setWorkspace(next)
+  }
   const settings = useApi<Config>('/api/config', undefined, true, attempt)
   const config = settings?.data
   const values = {
-    horizontalNm: inputs.horizontalNm ?? String(config?.defaults.horizontalNm ?? ''),
-    verticalFeet: inputs.verticalFeet ?? String(config?.defaults.verticalFeet ?? ''),
+    horizontalNm: inputs.horizontalNm ?? String(workspace.thresholds.horizontalNm ?? config?.defaults.horizontalNm ?? ''),
+    verticalFeet: inputs.verticalFeet ?? String(workspace.thresholds.verticalFeet ?? config?.defaults.verticalFeet ?? ''),
   }
   const thresholds = { horizontalNm: Number(values.horizontalNm), verticalFeet: Number(values.verticalFeet) }
   const validThresholds =
@@ -77,20 +117,18 @@ export default function App() {
   const results = calc?.data
   const pairs = useMemo(() => visiblePairs(results?.pairs ?? [], filter), [results, filter])
   function changeFilter(update: Partial<PairFilter>) {
-    setFilter(previous => ({ ...previous, ...update }))
-    setShowRoster(false)
+    setWorkspace(w => ({ ...w, filter: {...w.filter, ...update}, showRoster: false }))
   }
   function chooseCard(card: Card) {
-    setShowRoster(card === 'Aircraft')
-    setFilter(previous => ({ ...previous,
-      scope: card === 'Aircraft Pairs' ? 'nearby' : previous.scope,
-      status: card === 'Warning Pairs' ? 'WARNING' : card === 'No-Warning Pairs' ? 'NO_WARNING' : 'any' }))
+    update({showRoster: card === 'Aircraft', filter: {...filter,
+      scope: card === 'Aircraft Pairs' ? 'nearby' : filter.scope,
+      status: card === 'Warning Pairs' ? 'WARNING' : card === 'No-Warning Pairs' ? 'NO_WARNING' : 'any' }})
   }
   const view = { filter, change: changeFilter, pairs }
   const pair =
     pairs.find((p) => pairId(p) === selected) ?? pairs.find((p) => p.status === 'WARNING') ?? pairs[0]
   useEffect(() => {
-    if (results && selected && !pairs.some(p => pairId(p) === selected)) setSelected('')
+    if (results && selected && !pairs.some(p => pairId(p) === selected)) setWorkspace(w => ({...w, selected: ''}))
   }, [results, pairs, selected])
   const apiError = settings?.error || calc?.error
   const message = apiError
@@ -132,15 +170,13 @@ export default function App() {
       )
       return
     }
-    setSample(s)
-    updateCatalog({selected: s.name})
-    setScenario(s.aircraft)
+    update({name: s.name, scenario: s.aircraft, selected: '', catalog: {...catalog, selected: s.name},
+      thresholds: {}, map: {...workspace.map, position: null}})
     setInputs({})
     setError('')
-    setSelected('')
     window.location.hash = 'simulation'
   }
-  const choose = (p: NonNullable<typeof pair>) => setSelected(pairId(p))
+  const choose = (p: NonNullable<typeof pair>) => update({selected: pairId(p)})
   return (
     <>
       <a
@@ -179,7 +215,7 @@ export default function App() {
           </button>
         </div>
       </header>
-      <div id="page-content" tabIndex={-1}>
+      <div key={revision} id="page-content" tabIndex={-1}>
         {(error || apiError) && (
           <div role="alert" className="banner">
             {error || apiError}{' '}
@@ -195,6 +231,8 @@ export default function App() {
         )}
         {page === 'Simulation' && (
           <SimulationPage
+            mapSettings={workspace.map}
+            changeMap={changes => setWorkspace(w => ({...w, map: {...w.map, ...changes}}))}
             aircraft={aircraft}
             scenario={sample}
             scenarioAircraft={scenario}
@@ -208,7 +246,10 @@ export default function App() {
             thresholds={thresholds}
             values={values}
             config={config}
-            change={(key, v) => setInputs({ ...inputs, [key]: v })}
+            change={(key, v) => {
+              setInputs({ ...inputs, [key]: v })
+              if (config && inRange(v, config.limits[key])) update({thresholds: {...workspace.thresholds, [key]: Number(v)}})
+            }}
             message={message}
           />
         )}
@@ -217,14 +258,14 @@ export default function App() {
             user={user}
             scenario={scenario}
             limit={limit}
-            add={(rows, mode) => setUser(current => mode === 'replace' ? rows : [...current, ...rows])}
+            add={(rows, mode) => setWorkspace(w => ({...w, user: mode === 'replace' ? rows : [...w.user, ...rows]}))}
             replace={(old, p) => {
-              const setter = user.includes(old) ? setUser : setScenario
-              setter((list) => list.map((a) => (a === old ? p : a)))
+              const key = user.includes(old) ? 'user' : 'scenario'
+              update({[key]: workspace[key].map(a => a === old ? p : a)})
             }}
-            remove={(p) => {
-              const setter = user.includes(p) ? setUser : setScenario
-              setter((list) => list.filter((a) => a !== p))
+            remove={p => {
+              const key = user.includes(p) ? 'user' : 'scenario'
+              update({[key]: workspace[key].filter(a => a !== p)})
             }}
           />
         )}
@@ -244,6 +285,8 @@ export default function App() {
         )}
         {page === 'About' && <AboutPage />}
       </div>
+      <WorkspaceControls workspace={workspace} status={blocked || saveFailed ? 'Could not save' : saved === workspace ? 'Saved locally' : 'Saving'}
+        onImport={next => replaceWorkspace(next, false)} onReset={() => replaceWorkspace(defaultWorkspace(window.innerWidth > 620), true)} />
     </>
   )
 }

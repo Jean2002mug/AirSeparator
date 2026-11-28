@@ -1257,3 +1257,72 @@ em {
     padding-inline: 6px;
   }
 }
+.workspace-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: .75rem;
+}
+.workspace-controls button { font-size: .8rem; }
+.workspace-controls [role="alert"] { flex-basis: 100%; text-align: center; }
+.workspace-dialog {
+  --dialog-ink: var(--accent);
+  --dialog-tint: var(--tint);
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 24px 80px #06172655;
+  text-align: left;
+}
+.workspace-dialog.reset {
+  background: var(--tint);
+  border-color: var(--active-br);
+  border-radius: 0;
+}
+.workspace-dialog.reset .workspace-dialog-body { background: none; }
+.workspace-dialog.reset h2 { margin-top: 0; }
+.workspace-dialog.reset::backdrop { backdrop-filter: none; }
+.workspace-dialog::backdrop { background: #06172680; backdrop-filter: blur(3px); }
+.workspace-dialog-body {
+  padding: 1.5rem;
+  background: radial-gradient(ellipse at top right, var(--dialog-tint), transparent 65%);
+}
+.workspace-dialog-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: var(--dialog-ink);
+  background: var(--dialog-tint);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.workspace-dialog h2 { margin: 1rem 0 .5rem; font-size: 1.35rem; }
+.workspace-dialog p { margin: 0; line-height: 1.5; color: var(--muted); }
+.workspace-preview {
+  display: grid;
+  gap: .25rem;
+  margin-top: 1rem;
+  padding: .65rem .85rem;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 0 .4rem .4rem 0;
+  background: var(--tint);
+}
+.workspace-preview span { color: var(--muted); font-size: .85rem; }
+.workspace-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .6rem;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--border);
+}
+.workspace-dialog-actions button { padding: .55rem .9rem; font-size: .9rem; }

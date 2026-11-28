@@ -3,6 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Crosshair, Plane } from 'lucide-react'
 import { formatNumber, type MarkerAircraft, type Pair, type Results } from './scenario'
+import type { MapSettings } from './workspace'
 import { airlineFor } from './airlines'
 
 // Choose the smallest longitude span, including when a pair straddles the antimeridian.
@@ -63,11 +64,13 @@ function detailContent(p: MarkerAircraft) {
   return content
 }
 export function AirspaceMap({
-  aircraft,
+  settings, change, aircraft,
   scenarioAircraft, scenarioName,
   results,
   selected,
 }: {
+  settings: MapSettings
+  change: (changes: Partial<MapSettings>) => void
   aircraft: MarkerAircraft[]
   scenarioAircraft: MarkerAircraft[]
   scenarioName: string
@@ -78,8 +81,8 @@ export function AirspaceMap({
     map = useRef<L.Map | null>(null)
   const [grid, setGrid] = useState<{ x: Tick[]; y: Tick[] }>({ x: [], y: [] })
   const [tileError, setTileError] = useState(false)
-  const [height, setHeight] = useState(() => window.innerWidth > 620 ? 450 : 300)
-  const [hover, setHover] = useState(true)
+  const { height, hover } = settings
+  const initialPosition = useRef(settings.position)
   const focusedScenario = useRef<string | undefined>(undefined)
   const points = useMemo(() => positionsOf(aircraft), [aircraft])
   const localPoints = useMemo(() => scenarioAircraft.length ? points.slice(0, scenarioAircraft.length) : points.slice(0, 1), [points, scenarioAircraft])
@@ -125,10 +128,21 @@ export function AirspaceMap({
   useEffect(() => {
     if (!points.length) { focusedScenario.current = undefined; return }
     if (map.current && focusedScenario.current !== scenarioName) {
-      fit(map.current, localPoints)
+      const position = initialPosition.current
+      if (position) map.current.setView([position.lat, position.lng], position.zoom, {animate: false})
+      else fit(map.current, localPoints)
       focusedScenario.current = scenarioName
     }
   }, [localPoints, points, scenarioName])
+  useEffect(() => {
+    const view = map.current!
+    function remember() {
+      const center = view.getCenter().wrap()
+      change({position: {lat: center.lat, lng: center.lng, zoom: view.getZoom()}})
+    }
+    view.on('moveend', remember)
+    return () => { view.off('moveend', remember) }
+  }, [change])
   useEffect(() => {
     const view = map.current!,
       layer = L.layerGroup().addTo(view)
@@ -247,8 +261,8 @@ export function AirspaceMap({
       </div>
       <span className="axis-lat">Latitude (°)</span>
       <span className="axis-lon">Longitude (°)</span>
-      <details className="legend" open={window.innerWidth > 620}>
-        <summary>Legend</summary>
+      <details className="legend" open={settings.legend}>
+        <summary onClick={e => { e.preventDefault(); change({legend: !settings.legend}) }}>Legend</summary>
         <div>
           <span>
             <Plane /> Aircraft
@@ -272,8 +286,8 @@ export function AirspaceMap({
       {tileError && <small className="tile-error">Some map tiles are unavailable.</small>}
     </div>
     <div className="map-tools">
-      <label className="hover-option"><input type="checkbox" checked={hover} onChange={e => setHover(e.target.checked)} />Show aircraft details on hover</label>
-      <label>Map height<input type="range" min={260} max={700} step={10} value={height} aria-valuetext={height + ' pixels'} onChange={e => setHeight(+e.target.value)} /></label>
+      <label className="hover-option"><input type="checkbox" checked={hover} onChange={e => change({hover: e.target.checked})} />Show aircraft details on hover</label>
+      <label>Map height<input type="range" min={260} max={700} step={10} value={height} aria-valuetext={height + ' pixels'} onChange={e => change({height: +e.target.value})} /></label>
       <label>Focus map<select aria-label="Focus map" value="" onChange={e => {
         const choice = e.target.value
         const target = choice === 'scenario' ? localPoints : choice === 'pair' ? points.filter((_,i) => [selected?.callSignA,selected?.callSignB].includes(aircraft[i].callSign)) :
