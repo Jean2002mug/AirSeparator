@@ -279,10 +279,127 @@ try {
   await send('Runtime.enable')
   await viewport(1366, 800)
   await send('Page.navigate', { url })
-  if (mode === '--workspace') await verifyWorkspace()
-  else await regression()
+  if (mode === '--tutorial') await verifyTutorial()
+  else {
+    await wait(() => !!document.querySelector('main'))
+    await run(() => document.querySelector('.welcome-dialog button:last-child')?.click())
+    if (mode === '--workspace') await verifyWorkspace()
+    else await regression()
+  }
 } finally {
   await send('Browser.close').catch(() => chrome.kill())
+}
+
+async function verifyTutorial() {
+  const key = 'airseparator-tutorial-v1', workspace = 'airseparator-workspace-v2'
+  const status = () => run(k => JSON.parse(localStorage.getItem(k)).status, key)
+  const snapshot = () => run(k => localStorage.getItem(k), workspace)
+  const button = (label, scope = '.tutorial') => run((name, selector) => {
+    const target = [...document.querySelectorAll(selector + ' button')].find(b => b.textContent.trim() === name)
+    if (!target || target.disabled) throw Error('Unavailable button: ' + name)
+    target.click()
+  }, label, scope)
+  const enter = async () => {
+    await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Enter', code:'Enter', text:'\r', windowsVirtualKeyCode:13})
+    await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Enter', code:'Enter', windowsVirtualKeyCode:13})
+  }
+  await wait(() => !!document.querySelector('.welcome-dialog[open]'))
+  await button('Explore on My Own', '.welcome-dialog')
+  assert.equal(await status(), 'skipped')
+  await send('Page.reload')
+  await pairCount(6)
+  assert.equal(await run(() => !!document.querySelector('.welcome-dialog')), false)
+  await value('.threshold-fields input', '8')
+  await wait(k => JSON.parse(localStorage.getItem(k))?.thresholds.horizontalNm === 8, workspace)
+  const original = await snapshot()
+  await run(k => localStorage.removeItem(k), key)
+  await send('Page.reload')
+  await pairCount(6)
+  assert.equal(await run(() => !!document.querySelector('.welcome-dialog')), false)
+  const rows = () => run(() => document.querySelector('.pair-table tbody').innerText)
+  const before = await rows()
+  const engineCalls = () => run(() => performance.getEntriesByType('resource').filter(r =>
+    new URL(r.name).pathname === '/api/conflicts' || new URL(r.name).pathname === '/api/ai/explain').length)
+  const callsBeforeTour = await engineCalls()
+  await page('about')
+  await button('Tutorial', '.about-page aside')
+  await textIn('.tour-intro','Get to know')
+  await button('Start Guided Tutorial')
+  const at = n => textIn('.tour-card small', 'Step ' + n + ' of 7')
+  await at(1)
+  await button('Next')
+  await at(2)
+  await button('Pause')
+  assert.equal(await run(() => document.querySelector('.tour-actions .primary').disabled), true)
+  await button('Resume')
+  await button('Back')
+  await at(1)
+  await button('Next')
+  await button('Replay')
+  await at(1)
+  await button('Skip')
+  assert.equal(await status(), 'skipped')
+  for (const theme of ['light', 'dark']) {
+    if (await run(() => document.documentElement.dataset.theme) !== theme) await click('.theme-switch')
+    const mobile = theme === 'dark'
+    await send('Emulation.setDeviceMetricsOverride', {width: mobile ? 375 : 1280, height:800, deviceScaleFactor:1, mobile})
+    await send('Emulation.setTouchEmulationEnabled', {enabled:mobile})
+    await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]})
+    await button(theme === 'dark' ? 'Replay tutorial' : 'Start Guided Tutorial')
+    for (let i = 1; i <= 7; i++) {
+      await at(i)
+      assert.equal(await run(() => getComputedStyle(document.querySelector('.tour-demo')).animationName), 'none')
+      assert.equal(await run(() => document.documentElement.scrollWidth <= innerWidth), true, 'horizontal overflow on step ' + i)
+      if (i === 2 && mobile) {
+        const point = await run(() => {
+          const marker = document.querySelector('.aircraft-marker')
+          marker.scrollIntoView({block:'center'})
+          const rect = marker.getBoundingClientRect()
+          return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2}
+        })
+        await send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[point]})
+        await send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]})
+        await textIn('.marker-details', 'Altitude')
+      } else if (i === 2) await click('.aircraft-marker')
+      if (i === 3) {
+        await value(form('Add') + ' input', 'TOUR52')
+        await button('Add Aircraft')
+        await textIn('.tour-demo [role=status]', 'On your practice map: TOUR52')
+        await button('Back')
+        await wait(() => !!document.querySelector('.map-tools option[value="aircraft-TOUR52"]'))
+        await button('Next')
+      }
+      if (i === 4) { await button('Load Scenario'); await textIn('.tour-demo','Practice scenario · Conflict') }
+      if (i === 6) {
+        await pairCount(6)
+        assert.equal(await rows(), before)
+        assert.equal(await run(() => document.querySelector('.interpretation button').disabled), true)
+      }
+      await run(() => document.querySelector('.tour-actions .primary').focus())
+      await enter()
+      assert.equal(await snapshot(), original)
+    }
+    await textIn('.tour-intro','Tutorial complete')
+    assert.equal(await status(), 'completed')
+  }
+  assert.equal(await engineCalls(), callsBeforeTour)
+  await send('Page.reload')
+  await textIn('.tour-intro','Tutorial complete')
+  await button('Replay tutorial')
+  await button('Skip')
+  assert.equal(await status(), 'completed')
+  await page('simulation')
+  await pairCount(6)
+  assert.equal(await rows(), before)
+  // This Chrome profile belongs only to the test.
+  await run((a,b) => { localStorage.removeItem(a); localStorage.removeItem(b) }, key, workspace)
+  await send('Page.reload')
+  await wait(() => !!document.querySelector('.welcome-dialog[open]'))
+  await enter()
+  await at(1)
+  assert.equal(await run(() => location.hash), '#about/tutorial')
+  assert.deepEqual(errors, [])
+  console.log('Passed tutorial browser checks')
 }
 
 async function regression() {

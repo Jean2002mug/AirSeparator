@@ -6,6 +6,8 @@ import { SimulationPage } from './SimulationPage'
 import { ScenariosPage, type CatalogSelection } from './ScenariosPage'
 import { ResultsPage } from './ResultsPage'
 import { AboutPage } from './AboutPage'
+import { WelcomeDialog, Tutorial } from './Tutorial'
+import { readProgress, saveProgress, type Progress } from './onboarding'
 import {
   calculationBody,
   maxTotalAircraft,
@@ -25,6 +27,7 @@ import { WorkspaceControls } from './WorkspaceControls'
 const pages = ['Simulation', 'Aircraft', 'Scenarios', 'Results', 'About'] as const
 type Page = (typeof pages)[number]
 function currentPage(): Page {
+  if (window.location.hash === '#about/tutorial') return 'About'
   return pages.find((p) => '#' + p.toLowerCase() === window.location.hash) ?? 'Simulation'
 }
 function initialTheme() {
@@ -40,6 +43,25 @@ export default function App() {
   const [page, setPage] = useState(currentPage),
     [theme, setTheme] = useState(initialTheme)
   const [startup] = useState(readWorkspace)
+  const [progress, setProgress] = useState(readProgress)
+  const [welcome, setWelcome] = useState(!progress && startup.raw === null && !startup.migrate && !startup.error)
+  const [tutorial, setTutorial] = useState(window.location.hash === '#about/tutorial')
+  const [step, setStep] = useState<number | null>(null)
+  useEffect(() => {
+    if (welcome) saveProgress({status: 'seen', step: 0})
+  }, [welcome])
+  function record(status: Progress['status'], next: number) {
+    const entry: Progress = {
+      status: progress?.status === 'completed' ? 'completed' : status,
+      step: Math.max(next, progress?.step ?? 0),
+    }
+    saveProgress(entry)
+    setProgress(entry)
+  }
+  function advance(next: number) {
+    record('started', next)
+    setStep(next)
+  }
   const [workspace, setWorkspace] = useState(startup.workspace)
   const [blocked, setBlocked] = useState(Boolean(startup.error))
   const [revision, setRevision] = useState(0)
@@ -143,6 +165,9 @@ export default function App() {
   useEffect(() => {
     const change = () => {
       setPage(currentPage())
+      const showingTutorial = window.location.hash === '#about/tutorial'
+      setTutorial(showingTutorial)
+      if (!showingTutorial) setStep(null)
       setError('')
       window.scrollTo(0, 0)
     }
@@ -283,10 +308,24 @@ export default function App() {
             message={message}
           />
         )}
-        {page === 'About' && <AboutPage />}
+        {page === 'About' && <AboutPage tutorial={tutorial} content={
+          <Tutorial step={step} progress={progress} advance={advance} finish={status => {
+            record(status, step ?? 0)
+            setStep(null)
+          }} results={results} thresholds={thresholds} />
+        } />}
       </div>
-      <WorkspaceControls workspace={workspace} status={blocked || saveFailed ? 'Could not save' : saved === workspace ? 'Saved locally' : 'Saving'}
-        onImport={next => replaceWorkspace(next, false)} onReset={() => replaceWorkspace(defaultWorkspace(window.innerWidth > 620), true)} />
+      {(!tutorial || step === null) && <WorkspaceControls workspace={workspace} status={blocked || saveFailed ? 'Could not save' : saved === workspace ? 'Saved locally' : 'Saving'}
+        onImport={next => replaceWorkspace(next, false)} onReset={() => replaceWorkspace(defaultWorkspace(window.innerWidth > 620), true)} />}
+      {welcome && <WelcomeDialog start={() => {
+        setWelcome(false)
+        advance(0)
+        window.location.hash = 'about/tutorial'
+      }} skip={() => {
+        record('skipped', 0)
+        setWelcome(false)
+        document.querySelector<HTMLElement>('nav [aria-current="page"]')?.focus()
+      }} />}
     </>
   )
 }

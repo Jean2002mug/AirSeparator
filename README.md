@@ -89,9 +89,15 @@ The footer shows the local save status. **Export Workspace** downloads a version
 
 If saving fails, export your current work before closing the tab. A damaged or unsupported saved record stays in place until you explicitly import a backup or confirm **Reset Workspace**. Reset removes the local workspace for this origin and restores the default scenario. It preserves your theme preference.
 
-On the map, use the height slider to resize and the focus menu to show the local scenario, selected pair or one aircraft. The crosshair fits all aircraft. Hover or select a marker to see its details. Keyboard users can focus a marker and press Enter. The hover checkbox controls pointer-triggered details. The map and scenario data are simulated.
+On the map, use the height slider to resize and the focus menu to show the local scenario, selected pair or one aircraft. The crosshair fits all aircraft. Hover or select a marker to see its details. Keyboard users can focus a marker using TAB and press Enter. The hover checkbox controls pointer-triggered details. The map and scenario data are simulated.
 
 With Compose running, use `node scripts/verify-ui.mjs --workspace` to test a browser restart, backup transfer to a fresh profile, invalid imports and storage failures. Add `--restart-docker` to restart both local services between restore checks. These checks use temporary Chrome profiles.
+
+### First visit and guided tutorial
+
+Open the app in a fresh browser profile to try the welcome dialog. Choose **Start Guided Tutorial** for seven manual steps, or **Explore on My Own** to open the simulator. Refresh to verify that the welcome stays dismissed. Existing saved workspaces open directly.
+
+Choose **About → Tutorial** anytime to replay the tour or read the written guide. Practice imports, scenario changes and backups use a temporary workspace. The pair table shows your current engine results. Tutorial progress is saved separately and stays out of exported workspace files. Run `node scripts/verify-ui.mjs --tutorial` against the local Compose stack to check the first visit, keyboard controls, mobile layout and workspace preservation in a temporary Chrome profile.
 
 Run the frontend's workspace validation, CSV and pair-filter checks with `npm.cmd --prefix frontend test` from the repository root.
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   BookOpen,
   Check,
@@ -89,20 +89,26 @@ const sections = [
     ],
   },
 ]
-export function AboutPage() {
+export function AboutPage({tutorial, content}: {tutorial: boolean; content: ReactNode}) {
   const [index, setIndex] = useState(0),
     s = sections[index]
   return (
     <main className="page aside-layout about-page">
       <aside className="panel side-nav" aria-label="About topics">
         {sections.map((item, i) => (
-          <button key={item.title} aria-pressed={index === i} onClick={() => setIndex(i)}>
+          <button key={item.title} aria-pressed={!tutorial && index === i} onClick={() => {
+            setIndex(i)
+            if (tutorial) window.location.hash = 'about'
+          }}>
             <item.icon />
             {item.title}
           </button>
         ))}
+        <button aria-pressed={tutorial} onClick={() => { window.location.hash = 'about/tutorial' }}>
+          <BookOpen />Tutorial
+        </button>
       </aside>
-      <article>
+      {tutorial ? content : <article>
         <h1>{s.heading}</h1>
         <div className="intro">
           <p>{s.intro}</p>
@@ -138,7 +144,7 @@ export function AboutPage() {
             </section>
           </>
         )}
-      </article>
+      </article>}
     </main>
   )
 }

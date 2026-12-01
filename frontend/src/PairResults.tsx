@@ -153,13 +153,13 @@ export function explanationLabel(source: unknown) {
   }
 }
 
-export function Interpretation({ pair, thresholds, aircraft }: { pair?: Pair; thresholds: Thresholds; aircraft: Aircraft[] }) {
+export function Interpretation({ pair, thresholds, aircraft, preview = false }: { pair?: Pair; thresholds: Thresholds; aircraft: Aircraft[]; preview?: boolean }) {
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState<{question: string; text: string; label: string}[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   async function ask(text: string) {
-    if (!pair || loading) return
+    if (preview || !pair || loading) return
     const selected = [pair.callSignA, pair.callSignB].map(name => aircraft.find(a => a.callSign === name))
     if (selected.some(a => !a)) return
     setLoading(true)
@@ -195,7 +195,7 @@ export function Interpretation({ pair, thresholds, aircraft }: { pair?: Pair; th
         </p>
       )}
       <p className="note">Ask about aviation concepts, the warning rule or the selected pair. AI answers are educational and can make mistakes. The C++ engine determines the results.</p>
-      <button type="button" disabled={!pair || loading} onClick={() => void ask('')}>Explain Pair</button>
+      <button type="button" disabled={preview || !pair || loading} onClick={() => void ask('')}>Explain Pair</button>
       {messages.map((message, i) => <div className="ai-message" key={i}>
         {message.question && <p><strong>You</strong> {message.question}</p>}
         <p><strong>{message.label}</strong> {message.text}</p>
@@ -203,7 +203,7 @@ export function Interpretation({ pair, thresholds, aircraft }: { pair?: Pair; th
       {loading && <p role="status">Generating explanation…</p>}
       {error && <p role="alert" className="error"><strong>AI unavailable</strong> {error}</p>}
       <form onSubmit={e => {e.preventDefault(); if (question.trim()) void ask(question.trim())}}>
-        <fieldset disabled={!pair || loading}>
+        <fieldset disabled={preview || !pair || loading}>
         <input aria-label="AI follow-up question" placeholder="Ask a follow-up question…" maxLength={500} value={question} onChange={e => setQuestion(e.target.value)} />
         <button aria-label="Send question" disabled={!question.trim()}>
           <Send />

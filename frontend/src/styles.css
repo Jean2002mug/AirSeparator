@@ -1326,3 +1326,25 @@ em {
   border-top: 1px solid var(--border);
 }
 .workspace-dialog-actions button { padding: .55rem .9rem; font-size: .9rem; }
+.welcome-dialog { width: min(31rem, calc(100% - 2rem)); }
+.tutorial { min-width: 0; }
+.tour-card, .tour-intro, .tour-guide { margin-top: 1rem; padding: clamp(1rem, 3vw, 1.8rem); }
+.tour-card, .tour-intro, .tour-demo { display: grid; gap: .85rem; }
+.tour-card > small, .tour-intro > svg, .tour-pointer { color: var(--accent); }
+.tour-card progress { width: 100%; height: .5rem; accent-color: var(--accent); }
+.tour-actions, .tour-aircraft, .tour-pointer { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.tour-actions button, .welcome-dialog button { min-height: 44px; }
+.tour-demo { min-width: 0; padding: 1rem; background: var(--panel2); border: 1px solid var(--active-br); border-radius: .6rem; }
+.tour-demo > button { justify-self: start; }
+.tour-demo pre { overflow: auto; margin: 0; padding: .75rem; background: var(--field); }
+.tour-demo .table-wrap { max-height: 20rem; }
+.tour-guide summary { cursor: pointer; font-weight: 600; }
+.tour-guide li + li { margin-top: .7rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .tour-demo { animation: tour-arrive 1s ease-out both; }
+  .tour-demo[data-paused='true'] { animation-play-state: paused; }
+  @keyframes tour-arrive { from { transform: translateY(.4rem); } to { transform: translateY(0); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial *, .tutorial *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}

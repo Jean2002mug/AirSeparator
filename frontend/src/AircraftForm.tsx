@@ -7,6 +7,7 @@ import { suggestedColor } from './airlines'
 interface Props {
   mode: 'Add' | 'Edit'
   original?: MarkerAircraft
+  example?: MarkerAircraft
   roster: MarkerAircraft[]
   limit: number
   userCount: number
@@ -22,8 +23,8 @@ function draftOf(p?: MarkerAircraft): Draft {
     color: p?.color ?? palette[0],
   }
 }
-export function AircraftForm({ mode, original, roster, limit, userCount, onSave, onCancel }: Props) {
-  const [draft, setDraft] = useState(() => draftOf(original))
+export function AircraftForm({ mode, original, example, roster, limit, userCount, onSave, onCancel }: Props) {
+  const [draft, setDraft] = useState(() => draftOf(original ?? example))
   const [manualColor, setManualColor] = useState(!!original)
   const [error, setError] = useState('')
   const edit = mode === 'Edit'

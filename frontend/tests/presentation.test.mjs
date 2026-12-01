@@ -11,6 +11,33 @@ const { airlineFor, suggestedColor } = await vite.ssrLoadModule('/src/airlines.t
 const { formatMeasurement } = await vite.ssrLoadModule('/src/scenario.ts')
 const { explanationLabel } = await vite.ssrLoadModule('/src/PairResults.tsx')
 const { defaultWorkspace, decodeWorkspace, maxBackupBytes } = await vite.ssrLoadModule('/src/workspace.ts')
+const { readProgress, saveProgress, tutorialKey, steps } = await vite.ssrLoadModule('/src/onboarding.ts')
+test('tutorial progress uses separate versioned storage and tolerates unavailable storage', t => {
+  const values = new Map()
+  const storage = {getItem: k => values.get(k) ?? null, setItem: (k,v) => values.set(k,v), removeItem: k => values.delete(k)}
+  const denied = {getItem() { throw Error('blocked') }, setItem() { throw Error('blocked') }}
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: {localStorage: storage, sessionStorage: denied}})
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else delete globalThis.window
+  })
+  assert.equal(steps.length, 7)
+  assert.equal(readProgress(), null)
+  for (const status of ['seen','started','skipped','completed']) {
+    saveProgress({status, step: 6})
+    assert.deepEqual(readProgress(), {status, step: 6})
+  }
+  values.set(tutorialKey, '{"status":"started","step":7}')
+  assert.equal(readProgress(), null)
+  assert.deepEqual([...values.keys()], [tutorialKey])
+  Object.assign(globalThis.window, {localStorage: denied, sessionStorage: storage})
+  saveProgress({status:'skipped', step:0})
+  assert.equal(readProgress().status, 'skipped')
+  globalThis.window.sessionStorage = denied
+  assert.doesNotThrow(() => saveProgress({status:'seen', step:0}))
+  assert.equal(readProgress(), null)
+})
 test('AI attribution requires an explicit provider source', () => {
   assert.equal(explanationLabel('gemini'), 'Live AI (Gemini)')
   assert.equal(explanationLabel('mock'), 'Response')

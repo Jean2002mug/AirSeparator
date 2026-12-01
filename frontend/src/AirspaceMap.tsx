@@ -285,6 +285,7 @@ export function AirspaceMap({
       </button>
       {tileError && <small className="tile-error">Some map tiles are unavailable.</small>}
     </div>
+    <p className="note">Press Tab to highlight an aircraft marker, then press Enter to see its details.</p>
     <div className="map-tools">
       <label className="hover-option"><input type="checkbox" checked={hover} onChange={e => change({hover: e.target.checked})} />Show aircraft details on hover</label>
       <label>Map height<input type="range" min={260} max={700} step={10} value={height} aria-valuetext={height + ' pixels'} onChange={e => change({height: +e.target.value})} /></label>
