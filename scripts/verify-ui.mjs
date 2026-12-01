@@ -20,6 +20,18 @@ if (mode === '--workspace' && !testDirectory) {
     execFileSync('docker', ['compose','up','--no-recreate','--wait'], {stdio:'inherit'})
     verify('reopen')
   }
+  if (phase === '--restart-pilot') {
+    execFileSync('docker', ['restart', process.env.AIRSEPARATOR_CONTAINER || 'airseparator-pilot'], {stdio:'inherit'})
+    let healthy = false
+    for (let i = 0; i < 60 && !healthy; i++) {
+      healthy = await fetch(new URL('/health', url)).then(r => r.ok).catch(() => false)
+      if (healthy) break
+      await delay(500)
+    }
+    assert.ok(healthy, 'Pilot did not become healthy after restart')
+    verify('reopen')
+  }
+  if (process.env.AIRSEPARATOR_IMPORT_URL) process.env.AIRSEPARATOR_URL = process.env.AIRSEPARATOR_IMPORT_URL
   verify('import')
   process.exit(0)
 }
@@ -530,7 +542,7 @@ async function regression() {
   await value('.interpretation input', 'Explain the vertical distance')
   await click('.interpretation form button')
   await textIn('.ai-message:last-of-type', 'absolute altitude difference')
-  await textIn('.ai-message:last-of-type p:last-child strong', 'Response')
+  await textIn('.ai-message:last-of-type p:last-child strong', 'Mock explanation')
   await value('.interpretation input', 'What is a great circle?')
   await click('.interpretation form button')
   await textIn('.ai-message:last-of-type', 'center of a sphere')

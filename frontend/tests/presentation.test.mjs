@@ -40,7 +40,7 @@ test('tutorial progress uses separate versioned storage and tolerates unavailabl
 })
 test('AI attribution requires an explicit provider source', () => {
   assert.equal(explanationLabel('gemini'), 'Live AI (Gemini)')
-  assert.equal(explanationLabel('mock'), 'Response')
+  assert.equal(explanationLabel('mock'), 'Mock explanation')
   assert.equal(explanationLabel('fallback'), 'Response')
   assert.equal(explanationLabel('ai'), 'Source unavailable')
   assert.equal(explanationLabel(undefined), 'Source unavailable')

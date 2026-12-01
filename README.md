@@ -2,6 +2,47 @@
 
 AirSeparator is an educational simulator for static aircraft. Its C++20 engine measures each pair's horizontal distance in nautical miles (NM) and vertical distance in feet. A pair gets `WARNING` only if **both** distances are strictly below their thresholds. Equality on either threshold gives `NO_WARNING`. This status describes only the configured threshold check. The engine compares the calculated distances before any display rounding.
 
+## Public pilot on Render
+
+This pilot uses static, fictional aircraft for education. Never use its distances, warnings, map or explanations for flight planning, navigation or air traffic control. The public build runs one container. Nginx serves React and forwards same-origin API calls to C++ on loopback. The pilot startup forces local mock explanations even if a provider setting is supplied.
+
+### Try the public image locally
+
+Run these commands from the repository root in PowerShell with Docker Desktop running.
+
+```powershell
+docker build -t airseparator-pilot:sprint53 .
+docker run -d --name airseparator-pilot -e PORT=10000 -p 127.0.0.1:10000:10000 airseparator-pilot:sprint53
+Invoke-RestMethod http://127.0.0.1:10000/health
+python backend/tests/test_api.py --port 10000
+$env:AIRSEPARATOR_URL='http://127.0.0.1:10000/'
+$env:AIRSEPARATOR_IMPORT_URL='http://localhost:10000/'
+$env:AIRSEPARATOR_SCREENSHOTS='build/pilot-screenshots'
+node scripts/verify-ui.mjs
+node scripts/verify-ui.mjs --tutorial
+node scripts/verify-ui.mjs --workspace --restart-pilot
+```
+
+The last command restarts the named pilot container and checks restored data, then imports the backup at a second browser origin. Use `docker logs airseparator-pilot` to diagnose startup and `docker stop airseparator-pilot` to stop it. The existing two-service Compose workflow is documented below.
+
+### Create one Free Web Service
+
+1. When ready to publish, make the reviewed sprint available on a branch Render can read. In the Render dashboard select **New → Web Service**, connect that repository and choose the reviewed branch. [Render web service setup](https://render.com/docs/web-services)
+2. Give the service a name, choose a region and select **Docker** and **Free**. Leave Root Directory empty, use Dockerfile Path `./Dockerfile` and build context `.`. Leave Docker Command empty so both processes start together. Select manual deploys if you want to review each update. [Render Docker setup](https://render.com/docs/docker)
+3. Set **Health Check Path** to `/health`. Use `PORT=10000` (the default) and `AIRSEPARATOR_AI_PROVIDER=mock`. Leave secrets, Gemini credentials and secret files empty. Browser storage holds the workspace, so this service needs no database or persistent disk.
+4. Check the workspace's **Billing → Monthly Included Usage** before creating the service. Free services share 750 instance hours per month, sleep after 15 idle minutes and can take about a minute to wake. Bandwidth and build minutes have separate allowances. With a payment method, overages can incur charges. Without one, Render can suspend services or pause new builds. Keep billing disabled for this pilot. [Current free-tier limits](https://render.com/docs/free)
+5. After an authorized deployment, wait for **Live** and visit the assigned `https://…onrender.com/health`. Expect `{"status":"ok"}`. Open `/api/config`, then the site root on the same HTTPS hostname in a fresh browser profile. Complete the checklist before inviting more testers.
+
+### External pilot checklist
+
+- [ ] Use fictional inputs only. Confirm the tester understands that a warning describes a threshold comparison and cannot establish operational safety.
+- [ ] On first visit choose **Start Guided Tutorial**, finish all seven steps and refresh. Open **About → Tutorial** to replay it. Confirm your saved simulation survives the tour.
+- [ ] On desktop and a narrow phone, try light and dark themes. Select a map marker, zoom and check that the OpenStreetMap attribution is visible. Airline logos are served locally. The browser contacts OpenStreetMap for visible tiles and follows its cache headers. Use normal interactive viewing only. Tile availability is best effort. [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/)
+- [ ] Load a scenario, add a fictional aircraft, change a threshold and the map height. Wait for **Saved locally**. Refresh, then revisit the same HTTPS address in the same profile after a service restart. Compare the roster, scenario, settings and results.
+- [ ] Export a workspace on localhost. On HTTPS, export any workspace you want to keep, then import the local JSON and confirm replacement. Compare the roster, thresholds and recalculated pairs. Repeat in reverse. Site storage is specific to scheme, host and port.
+- [ ] Under **Results → AI Interpretation**, choose **Explain Pair** and look for **Mock explanation**. Compare the numbers with the pair table. Keep public Gemini disabled pending verified abuse controls, quotas, model availability and real-model behavior.
+- [ ] Record browser, screen width, theme, steps, expected result and actual result for each issue. Share only fictional data and screenshots.
+
 ## Run both services with Docker
 
 On Windows, start [Docker Desktop with the WSL 2 Linux engine](https://docs.docker.com/desktop/setup/install/windows-install/). On Linux, use Docker Engine with the Compose plugin. Check that `docker version` shows a **Server** section and that `docker compose version` succeeds. The first build needs internet access for the base images and packages.
@@ -97,7 +138,7 @@ With Compose running, use `node scripts/verify-ui.mjs --workspace` to test a bro
 
 Open the app in a fresh browser profile to try the welcome dialog. Choose **Start Guided Tutorial** for seven manual steps, or **Explore on My Own** to open the simulator. Refresh to verify that the welcome stays dismissed. Existing saved workspaces open directly.
 
-Choose **About → Tutorial** anytime to replay the tour or read the written guide. Practice imports, scenario changes and backups use a temporary workspace. The pair table shows your current engine results. Tutorial progress is saved separately and stays out of exported workspace files. Run `node scripts/verify-ui.mjs --tutorial` against the local Compose stack to check the first visit, keyboard controls, mobile layout and workspace preservation in a temporary Chrome profile.
+Choose **About → Tutorial** anytime to replay the tour or read the written guide. Adding a practice aircraft, loading scenarios and trying workspace backups use a temporary workspace. The pair table shows your current engine results. Tutorial progress is saved separately and stays out of exported workspace files. Run `node scripts/verify-ui.mjs --tutorial` against the local Compose stack to check the first visit, keyboard controls, mobile layout and workspace preservation in a temporary Chrome profile.
 
 Run the frontend's workspace validation, CSV and pair-filter checks with `npm.cmd --prefix frontend test` from the repository root.
 

@@ -146,7 +146,7 @@ export function Analysis({ pair, thresholds }: { pair: Pair; thresholds: Thresho
 export function explanationLabel(source: unknown) {
   switch (source) {
     case 'gemini': return 'Live AI (Gemini)'
-    case 'mock':
+    case 'mock': return 'Mock explanation'
     case 'fallback': return 'Response'
     case 'boundary': return 'Simulator scope'
     default: return 'Source unavailable'
@@ -194,7 +194,7 @@ export function Interpretation({ pair, thresholds, aircraft, preview = false }: 
           {fmt(thresholds.verticalFeet)} ft.
         </p>
       )}
-      <p className="note">Ask about aviation concepts, the warning rule or the selected pair. AI answers are educational and can make mistakes. The C++ engine determines the results.</p>
+      <p className="note">{import.meta.env.VITE_PUBLIC_PILOT === 'true' ? 'Public pilot explanations use a local mock. Live Gemini is disabled.' : 'Ask about aviation concepts, the warning rule or the selected pair.'} AI answers are educational and can make mistakes. The C++ engine determines the results.</p>
       <button type="button" disabled={preview || !pair || loading} onClick={() => void ask('')}>Explain Pair</button>
       {messages.map((message, i) => <div className="ai-message" key={i}>
         {message.question && <p><strong>You</strong> {message.question}</p>}
